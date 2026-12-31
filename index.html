@@ -5548,30 +5548,48 @@
     pintarPlaca();
 
     const MUSICA_OSLO = 'oslo.mp3';
-    const VOLUMEN_OSLO = 12; 
-    function musicaEnBucle(datos) {
-      try {
-        const ac = new (window.AudioContext || window.webkitAudioContext)();
+    const VOLUMEN_OSLO = 0.32;
+    function musicaEnBucle(archivo) {
+      let parado = false, ac = null, audio = null;
+      const simple = () => {
+        if (parado) return;
+        if (ac) { ac.close(); ac = null; }
+        audio = nuevoAudio(archivo);
+        audio.loop = true;
+        audio.volume = VOLUMEN_OSLO;
+        audio.onerror = () => console.warn('No se pudo cargar ' + archivo);
+        audio.play().catch(e => console.warn('No se pudo reproducir ' + archivo, e));
+      };
+      if (location.protocol === 'file:') simple();
+      else try {
+        ac = new (window.AudioContext || window.webkitAudioContext)();
         ac.resume();
-        const bytes = Uint8Array.from(atob(datos), c => c.charCodeAt(0));
-        ac.decodeAudioData(bytes.buffer, buf => {
-          if (ac.state === 'closed') return;
-          const d = buf.getChannelData(0);
-          let i = 0, f = d.length - 1;
-          while (i < f && Math.abs(d[i]) < .002) i++;
-          while (f > i && Math.abs(d[f]) < .002) f--;
-          const src = ac.createBufferSource();
-          src.buffer = buf;
-          src.loop = true;
-          src.loopStart = i / buf.sampleRate;
-          src.loopEnd = (f + 1) / buf.sampleRate;
-          const volumen = ac.createGain();
-          volumen.gain.value = VOLUMEN_OSLO * VOLUMEN;
-          src.connect(volumen).connect(ac.destination);
-          src.start(0, src.loopStart);
-        });
-        return () => ac.close();
-      } catch (e) { return () => {}; }
+        fetch(archivo)
+          .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+          .then(bytes => ac.decodeAudioData(bytes))
+          .then(buf => {
+            if (parado) return;
+            const d = buf.getChannelData(0);
+            let i = 0, f = d.length - 1;
+            while (i < f && Math.abs(d[i]) < .002) i++;
+            while (f > i && Math.abs(d[f]) < .002) f--;
+            const src = ac.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            src.loopStart = i / buf.sampleRate;
+            src.loopEnd = (f + 1) / buf.sampleRate;
+            const volumen = ac.createGain();
+            volumen.gain.value = VOLUMEN_OSLO;
+            src.connect(volumen).connect(ac.destination);
+            src.start(0, src.loopStart);
+          })
+          .catch(simple);
+      } catch (e) { simple(); }
+      return () => {
+        parado = true;
+        if (ac) ac.close();
+        if (audio) audio.pause();
+      };
     }
     function abrirSabore() {
       if ($('.sabore') || completado(36)) return;
