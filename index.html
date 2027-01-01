@@ -5570,41 +5570,53 @@
 
     const MUSICA_OSLO = 'oslo.mp3';
     const VOLUMEN_OSLO = 0.32;
+    const cargas = {}, buffers = {};
+    function precargarMusica(archivo) {
+      if (location.protocol === 'file:') return Promise.reject(new Error('file:'));
+      return cargas[archivo] || (cargas[archivo] = fetch(archivo)
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then(bytes => new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 1, 44100).decodeAudioData(bytes))
+        .then(buf => (buffers[archivo] = buf))
+        .catch(e => { delete cargas[archivo]; throw e; }));
+    }
+    precargarMusica(MUSICA_OSLO).catch(() => {});
     function musicaEnBucle(archivo) {
       let parado = false, ac = null, audio = null;
       const simple = () => {
-        if (parado) return;
-        if (ac) { ac.close(); ac = null; }
+        if (parado || audio) return;
         audio = nuevoAudio(archivo);
         audio.loop = true;
         audio.volume = VOLUMEN_OSLO;
         audio.onerror = () => console.warn('No se pudo cargar ' + archivo);
         audio.play().catch(e => console.warn('No se pudo reproducir ' + archivo, e));
       };
+      const bucle = buf => {
+        if (parado) return;
+        const d = buf.getChannelData(0);
+        let i = 0, f = d.length - 1;
+        while (i < f && Math.abs(d[i]) < .002) i++;
+        while (f > i && Math.abs(d[f]) < .002) f--;
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        src.loopStart = i / buf.sampleRate;
+        src.loopEnd = (f + 1) / buf.sampleRate;
+        const volumen = ac.createGain();
+        volumen.gain.value = VOLUMEN_OSLO;
+        src.connect(volumen).connect(ac.destination);
+        const t = audio ? audio.currentTime : 0;
+        src.start(0, t > src.loopStart && t < src.loopEnd ? t : src.loopStart);
+        if (audio) audio.pause();
+      };
       if (location.protocol === 'file:') simple();
       else try {
         ac = new (window.AudioContext || window.webkitAudioContext)();
         ac.resume();
-        fetch(archivo)
-          .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-          .then(bytes => ac.decodeAudioData(bytes))
-          .then(buf => {
-            if (parado) return;
-            const d = buf.getChannelData(0);
-            let i = 0, f = d.length - 1;
-            while (i < f && Math.abs(d[i]) < .002) i++;
-            while (f > i && Math.abs(d[f]) < .002) f--;
-            const src = ac.createBufferSource();
-            src.buffer = buf;
-            src.loop = true;
-            src.loopStart = i / buf.sampleRate;
-            src.loopEnd = (f + 1) / buf.sampleRate;
-            const volumen = ac.createGain();
-            volumen.gain.value = VOLUMEN_OSLO;
-            src.connect(volumen).connect(ac.destination);
-            src.start(0, src.loopStart);
-          })
-          .catch(simple);
+        if (buffers[archivo]) bucle(buffers[archivo]);
+        else {
+          simple();
+          precargarMusica(archivo).then(bucle).catch(() => {});
+        }
       } catch (e) { simple(); }
       return () => {
         parado = true;
