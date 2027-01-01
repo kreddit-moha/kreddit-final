@@ -492,7 +492,6 @@
     .oscura-golpear.oscura-volver { top:calc(16px + env(safe-area-inset-top, 0px)); left:calc(16px + env(safe-area-inset-left, 0px)); bottom:auto; transform:none; padding:10px 22px; }
     .oscura-golpear.matar, .oscura-golpear.matar:hover { background:#b00000; border-color:#ff3b3b; color:#fff; }
     .oscura-impacto { position:absolute; inset:0; pointer-events:none; background:#fff; z-index:2; }
-    .oscura-cargando { position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); z-index:3; width:90%; color:#bbb; font-size:18px; text-align:center; text-shadow:0 1px 4px #000; pointer-events:none; }
     .voz { display:inline-grid; place-items:center; width:24px; height:24px; margin-left:6px; padding:0; border:1px solid var(--bd); border-radius:50%; background:none; color:var(--tx); cursor:pointer; vertical-align:middle; }
     .voz:disabled { opacity:.35; cursor:default; }
     .voz.sonando { opacity:1; color:#2ee66b; border-color:#2ee66b; }
@@ -4570,14 +4569,7 @@
       avisoNotificacion(NOTI_MARTILLO);
       pintarChat();
     }
-    function pintarAcceso() {
-      const oculto = !VICTORIA && !codigoCompleto();
-      $('#acceso').hidden = oculto;
-      if (oculto || VICTORIA) return;
-      // Cuando el botón ya existe, se adelantan los archivos ligeros del cierre sin frenar el juego
-      if (document.readyState === 'complete') setTimeout(precargarFinal, 1000);
-      else addEventListener('load', precargarFinal, { once: true });
-    }
+    function pintarAcceso() { $('#acceso').hidden = !VICTORIA && !codigoCompleto(); }
     const IMG_FINAL = 'ojo.gif';
     const IMG_GOLPES = ['ojo2.png', 'ojo3.png', 'ojo4.png', 'ojo5.png']; 
     const AUDIO_HABITACION = 'mohabitacion.mp3';
@@ -4610,94 +4602,21 @@
         { duration: 260, easing: 'steps(3, end)' }
       );
     }
-    let cacheFinal = null;
-    function precargarFinal() {
-      if (cacheFinal) return cacheFinal;
-      const audio = src => { const a = nuevoAudio(src); a.preload = 'auto'; return a; };
-      cacheFinal = {
-        imagenes: [IMG_FINAL, ...IMG_GOLPES].map(src => Object.assign(new Image(), { src })),
-        ambiente: audio(AUDIO_HABITACION),
-        golpe: audio(AUDIO_GOLPE)
-      };
-      return cacheFinal;
-    }
-    const botonOscuro = (texto, clase, accion) => Object.assign(document.createElement('button'), {
-      type: 'button', className: ('oscura-golpear ' + clase).trim(), textContent: texto, onclick: accion
-    });
-    const avisoCarga = () => Object.assign(document.createElement('div'), {
-      className: 'oscura-cargando', role: 'status', textContent: 'Cargando escena...', hidden: true
-    });
-    function liberarMedio(m) {
-      m.pause();
-      m.removeAttribute('src');
-      m.load();
-    }
-    // Reproduce un vídeo sin dejar nunca la pantalla negra sin respuesta.
-    // Debe llamarse dentro del clic para que el navegador permita el sonido.
-    function reproducirVideo(capa, video, alFallar) {
-      const aviso = avisoCarga();
-      let espera, limite, reintento;
-      const quitarReintento = () => { if (reintento) { reintento.remove(); reintento = null; } };
-      const limpiar = () => { clearTimeout(espera); clearTimeout(limite); };
-      const cargando = () => {
-        limpiar();
-        aviso.textContent = 'Cargando escena...';
-        espera = setTimeout(() => { aviso.hidden = false; }, 300);
-        limite = setTimeout(() => ofrecer('La escena está tardando...', 'Reintentar'), 20000);
-      };
-      const ofrecer = (mensaje, texto) => {
-        aviso.textContent = mensaje;
-        aviso.hidden = false;
-        if (reintento) return;
-        reintento = botonOscuro(texto, '', () => {
-          quitarReintento();
-          if (video.error || texto === 'Reintentar') {
-            const punto = video.currentTime;
-            video.load();
-            if (punto) video.addEventListener('loadedmetadata', () => { video.currentTime = punto; }, { once: true });
-          }
-          reproducir();
-        });
-        capa.append(reintento);
-      };
-      const fallo = () => {
-        limpiar();
-        ofrecer('No se pudo cargar la escena.', 'Reintentar');
-        if (alFallar) alFallar();
-      };
-      const reproducir = () => {
-        cargando();
-        video.play().catch(e => {
-          if (e.name === 'NotAllowedError') { limpiar(); ofrecer('', 'Continuar'); }
-          else if (video.error) fallo();
-        });
-      };
-      video.addEventListener('waiting', cargando);
-      video.addEventListener('playing', () => { limpiar(); aviso.hidden = true; quitarReintento(); });
-      video.addEventListener('error', () => { if (video.getAttribute('src')) fallo(); });
-      capa.append(video, aviso);
-      if (video.error) video.load();
-      reproducir();
-    }
-    function recargarTrasFinal(victoria) {
-      if (victoria) guardar('kreddit:victoria', true);
-      history.replaceState(null, '', location.pathname + location.search);
-      try { sessionStorage.setItem('kreddit:directo', '1'); } catch (e) {}
-      location.reload();
-    }
     function ponerVideoFinal(capa, muerte) {
-      let salir = null;
-      const mostrarVolver = victoria => {
-        if (salir) salir.remove();
-        salir = botonOscuro('Volver', 'oscura-volver', () => { liberarMedio(muerte); recargarTrasFinal(victoria); });
+      capa.append(muerte);
+      muerte.play().catch(() => { muerte.controls = true; });
+      muerte.addEventListener('timeupdate', function volver() {
+        if (muerte.currentTime < SEGUNDOS_VOLVER) return;
+        muerte.removeEventListener('timeupdate', volver);
+        const salir = Object.assign(document.createElement('button'), { type: 'button', className: 'oscura-golpear oscura-volver', textContent: 'Volver' });
+        salir.onclick = () => {
+          guardar('kreddit:victoria', true);
+          history.replaceState(null, '', location.pathname + location.search);
+          try { sessionStorage.setItem('kreddit:directo', '1'); } catch (e) {}
+          location.reload();
+        };
         capa.append(salir);
-      };
-      let superado = false;
-      const completar = () => { if (!superado) { superado = true; mostrarVolver(true); } };
-      muerte.addEventListener('timeupdate', () => { if (muerte.currentTime >= SEGUNDOS_VOLVER) completar(); });
-      muerte.addEventListener('ended', completar);
-      // Si falla, se puede salir, pero no cuenta como victoria
-      reproducirVideo(capa, muerte, () => { if (!superado) mostrarVolver(false); });
+      });
     }
     function verEpilogo() {
       cerrarMenu();
@@ -4708,21 +4627,20 @@
       document.body.classList.add('sinscroll');
       const capa = document.createElement('div');
       capa.className = 'oscura';
-      const video = Object.assign(document.createElement('video'), { src: VIDEO_EPILOGO, preload: 'auto', playsInline: true });
-      let cerrado = false;
+      const video = Object.assign(document.createElement('video'), { src: VIDEO_EPILOGO, playsInline: true });
+      const salir = Object.assign(document.createElement('button'), { type: 'button', className: 'oscura-golpear oscura-volver', textContent: 'Volver' });
       const volver = () => {
-        if (cerrado) return;
-        cerrado = true;
-        liberarMedio(video);
+        video.pause();
         capa.remove();
         bloqueados.forEach(el => el.removeAttribute('inert'));
         document.body.classList.remove('sinscroll');
         if (sonaba) musica.play().catch(() => {});
       };
-      video.addEventListener('ended', volver);
-      capa.append(botonOscuro('Volver', 'oscura-volver', volver));
+      salir.onclick = volver;
+      video.onended = volver;
+      capa.append(video, salir);
       document.body.append(capa);
-      reproducirVideo(capa, video);
+      video.play().catch(() => { video.controls = true; });
     }
     function entrarOscuridad() {
       if (VICTORIA) return verEpilogo();
@@ -4731,15 +4649,14 @@
       if (musica) musica.play = () => Promise.resolve();
       [...document.body.children].forEach(el => el.setAttribute('inert', ''));
       document.body.classList.add('sinscroll');
-      const { imagenes: [, ...imagenes], ambiente, golpe } = precargarFinal();
       const capa = document.createElement('div');
       capa.className = 'oscura';
       capa.innerHTML = `<div class="oscura-cartel" role="status"></div>
-        <img src="${IMG_FINAL}" alt="Ojo" hidden>
-        <button type="button" class="oscura-golpear" hidden>Golpear</button>`;
+        <img src="${IMG_FINAL}" alt="Ojo">
+        <button type="button" class="oscura-golpear">Golpear</button>`;
       document.body.append(capa);
+      const ambiente = nuevoAudio(AUDIO_HABITACION);
       ambiente.loop = true;
-      ambiente.currentTime = 0;
       ambiente.play().catch(() => {});
 
       const cartel = $('.oscura-cartel', capa);
@@ -4754,38 +4671,20 @@
           if (i >= letras.length) clearInterval(escribir);
         }, VELOCIDAD_LETRA);
       };
+      decir(FRASE_FINAL);
 
       const boton = $('.oscura-golpear', capa);
-      const ojo = $('img', capa);
-      const aviso = avisoCarga();
-      capa.append(aviso);
-      const espera = setTimeout(() => { aviso.hidden = false; }, 300);
-      let limite, abierta = false;
-      const abrir = () => {
-        if (abierta) return;
-        abierta = true;
-        clearTimeout(espera);
-        clearTimeout(limite);
-        aviso.remove();
-        ojo.hidden = false;
-        boton.hidden = false;
-        decir(FRASE_FINAL);
-      };
-      limite = setTimeout(abrir, 12000);
-      ojo.addEventListener('load', abrir);
-      ojo.addEventListener('error', abrir);
-      if (ojo.complete && ojo.naturalWidth) abrir();
-
-      let golpes = 0, recuperando = false;
+      const imagenes = IMG_GOLPES.map(src => Object.assign(new Image(), { src }));
+      let golpes = 0, recuperando = true;
+      setTimeout(() => { recuperando = false; }, 4000);
       const muerte = Object.assign(document.createElement('video'), { src: VIDEO_MUERTE, preload: 'auto', playsInline: true });
       boton.addEventListener('click', () => {
         if (recuperando || golpes > imagenes.length) return;
         recuperando = true;
-        golpe.currentTime = 0;
-        golpe.play().catch(() => {});
+        nuevoAudio(AUDIO_GOLPE).play().catch(() => {});
         efectoGolpe(capa);
         if (golpes < imagenes.length) {
-          ojo.src = imagenes[golpes++].src;
+          $('img', capa).src = imagenes[golpes++].src;
           if (FRASES_GOLPES[golpes - 1]) decir(FRASES_GOLPES[golpes - 1]);
           if (golpes === imagenes.length) { boton.textContent = 'Matar'; boton.classList.add('matar'); }
           setTimeout(() => { recuperando = false; }, 4000);
@@ -4796,6 +4695,7 @@
         clearInterval(escribir);
         $$('img, .oscura-cartel, .oscura-golpear', capa).forEach(el => el.remove());
         ponerVideoFinal(capa, muerte);
+        muerte.play().catch(() => { muerte.controls = true; });
       });
     }
     document.addEventListener('click', e => {
@@ -5652,6 +5552,16 @@
 
     const MUSICA_OSLO = 'oslo.mp3';
     const VOLUMEN_OSLO = 0.32;
+    const bucles = {};
+    function cargarBucle(archivo) {
+      if (bucles[archivo]) return;
+      fetch(archivo)
+        .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+        .then(bytes => new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 1, 44100).decodeAudioData(bytes))
+        .then(buf => { bucles[archivo] = buf; })
+        .catch(e => console.warn('No se pudo precargar ' + archivo, e));
+    }
+    if (location.protocol !== 'file:' && !completado(36)) addEventListener('load', () => cargarBucle(MUSICA_OSLO));
     function musicaEnBucle(archivo) {
       let parado = false, ac = null, audio = null;
       const simple = () => {
@@ -5663,30 +5573,24 @@
         audio.onerror = () => console.warn('No se pudo cargar ' + archivo);
         audio.play().catch(e => console.warn('No se pudo reproducir ' + archivo, e));
       };
-      if (location.protocol === 'file:') simple();
+      const buf = bucles[archivo];
+      if (!buf) simple();
       else try {
         ac = new (window.AudioContext || window.webkitAudioContext)();
         ac.resume();
-        fetch(archivo)
-          .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-          .then(bytes => ac.decodeAudioData(bytes))
-          .then(buf => {
-            if (parado) return;
-            const d = buf.getChannelData(0);
-            let i = 0, f = d.length - 1;
-            while (i < f && Math.abs(d[i]) < .002) i++;
-            while (f > i && Math.abs(d[f]) < .002) f--;
-            const src = ac.createBufferSource();
-            src.buffer = buf;
-            src.loop = true;
-            src.loopStart = i / buf.sampleRate;
-            src.loopEnd = (f + 1) / buf.sampleRate;
-            const volumen = ac.createGain();
-            volumen.gain.value = VOLUMEN_OSLO;
-            src.connect(volumen).connect(ac.destination);
-            src.start(0, src.loopStart);
-          })
-          .catch(simple);
+        const d = buf.getChannelData(0);
+        let i = 0, f = d.length - 1;
+        while (i < f && Math.abs(d[i]) < .002) i++;
+        while (f > i && Math.abs(d[f]) < .002) f--;
+        const src = ac.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        src.loopStart = i / buf.sampleRate;
+        src.loopEnd = (f + 1) / buf.sampleRate;
+        const volumen = ac.createGain();
+        volumen.gain.value = VOLUMEN_OSLO;
+        src.connect(volumen).connect(ac.destination);
+        src.start(0, src.loopStart);
       } catch (e) { simple(); }
       return () => {
         parado = true;
