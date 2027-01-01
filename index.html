@@ -4699,7 +4699,7 @@
       boton.addEventListener('click', () => {
         if (recuperando || golpes > imagenes.length) return;
         recuperando = true;
-        nuevoAudio(AUDIO_GOLPE).play().catch(() => {});
+        sonarGolpe();
         efectoGolpe(capa);
         if (golpes < imagenes.length) {
           $('img', capa).src = imagenes[golpes++].src;
@@ -5580,6 +5580,22 @@
         .catch(e => { delete cargas[archivo]; throw e; }));
     }
     precargarMusica(MUSICA_OSLO).catch(() => {});
+    precargarMusica(AUDIO_GOLPE).catch(() => {});
+    let acGolpe = null;
+    function sonarGolpe() {
+      const buf = buffers[AUDIO_GOLPE];
+      if (!buf) return nuevoAudio(AUDIO_GOLPE).play().catch(() => {});
+      acGolpe = acGolpe || new (window.AudioContext || window.webkitAudioContext)();
+      acGolpe.resume();
+      const d = buf.getChannelData(0);
+      let i = 0;
+      while (i < d.length - 1 && Math.abs(d[i]) < .01) i++;
+      const src = acGolpe.createBufferSource(), volumen = acGolpe.createGain();
+      src.buffer = buf;
+      volumen.gain.value = VOLUMEN;
+      src.connect(volumen).connect(acGolpe.destination);
+      src.start(0, i / buf.sampleRate);
+    }
     function musicaEnBucle(archivo) {
       let parado = false, ac = null, audio = null;
       const simple = () => {
