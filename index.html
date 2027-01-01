@@ -3051,6 +3051,18 @@
     const audios = new Set(); 
     const nuevoAudio = src => { const a = new Audio(src); a.volume = VOLUMEN; audios.add(a); return a; };
     const MUSICA_FONDO = 'musica.mp3';
+    const nepe = nuevoAudio('nepe.mp3'); nepe.loop = true; nepe.preload = 'auto'; nepe.volume = .35 * VOLUMEN;
+    let nepeActivo = false, musicaOriginal = null;
+    const botonNepe = () => `<button class="btn ${nepeActivo ? 'u' : 'o'}" data-nepe>${nepeActivo ? 'Parar' : 'Nepe?'}</button>`;
+    function alternarNepe() {
+      if (!nepeActivo) musicaOriginal = musica;
+      nepeActivo = !nepeActivo;
+      const nueva = nepeActivo ? nepe : musicaOriginal;
+      if (musica) { musica.pause(); if (nueva) nueva.volume = musica.volume; }
+      musica = nueva;
+      if (nepeActivo) nepe.currentTime = 0;
+      if (musica) musica.play().catch(() => {});
+    }
     const AUDIO_OJO_TUERTO = 'ojotuerto.mp3';
     const AUDIO_NOTIFICACION_CODIGO = 'letra.mp3';
     const NOTI_COMPLETO = 'Ya tienes el código completo.\nAccede a la habitación de M.';
@@ -3691,7 +3703,7 @@
         <div style="padding:0 16px 16px">
           <div class="ov">${avatar(u, 72)}</div>
           <div style="margin-top:8px"><b style="font-size:16px">${d.dn}</b><div class="sub">u/${u}</div></div>
-          ${u === YO ? '' : `<div style="display:flex;gap:8px;margin-top:12px">${botonSeguir(u).replace('class="btn', 'style="flex:1" class="btn')}
+          ${u === YO ? '' : `<div style="display:flex;gap:8px;margin-top:12px">${(u === 'guantedethanos' ? botonNepe() : botonSeguir(u)).replace('class="btn', 'style="flex:1" class="btn')}
             <button class="btn l" style="flex:1;justify-content:center" data-chat="${u}">Chat</button>
             <button class="ib" data-udots="${u}" aria-label="Más opciones">${icono('dots')}</button></div>`}
           <hr><div class="h3">Logros</div>${d.ach.map(a => `<span class="pl">${a}</span>`).join('')}
@@ -3972,6 +3984,13 @@
         guardar('kreddit:unidas', [...unidas]);
         $$(`[data-join="${k}"]`).forEach(b => { const on = unidas.has(k); b.textContent = on ? 'Unido' : 'Unirse'; b.classList.toggle('u', on); b.classList.toggle('o', !on); });
         return pintarComunidadesUnidas();
+      }
+      const bn = cerca('[data-nepe]');
+      if (bn) {
+        alternarNepe();
+        bn.textContent = nepeActivo ? 'Parar' : 'Nepe?';
+        bn.classList.toggle('u', nepeActivo);
+        return bn.classList.toggle('o', !nepeActivo);
       }
       const seguir = cerca('[data-follow]');
       if (seguir) {
@@ -4675,8 +4694,7 @@
 
       const boton = $('.oscura-golpear', capa);
       const imagenes = IMG_GOLPES.map(src => Object.assign(new Image(), { src }));
-      let golpes = 0, recuperando = true;
-      setTimeout(() => { recuperando = false; }, 4000);
+      let golpes = 0, recuperando = false;
       const muerte = Object.assign(document.createElement('video'), { src: VIDEO_MUERTE, preload: 'auto', playsInline: true });
       boton.addEventListener('click', () => {
         if (recuperando || golpes > imagenes.length) return;
@@ -5552,16 +5570,6 @@
 
     const MUSICA_OSLO = 'oslo.mp3';
     const VOLUMEN_OSLO = 0.32;
-    const bucles = {};
-    function cargarBucle(archivo) {
-      if (bucles[archivo]) return;
-      fetch(archivo)
-        .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
-        .then(bytes => new (window.OfflineAudioContext || window.webkitOfflineAudioContext)(2, 1, 44100).decodeAudioData(bytes))
-        .then(buf => { bucles[archivo] = buf; })
-        .catch(e => console.warn('No se pudo precargar ' + archivo, e));
-    }
-    if (location.protocol !== 'file:' && !completado(36)) addEventListener('load', () => cargarBucle(MUSICA_OSLO));
     function musicaEnBucle(archivo) {
       let parado = false, ac = null, audio = null;
       const simple = () => {
@@ -5573,24 +5581,30 @@
         audio.onerror = () => console.warn('No se pudo cargar ' + archivo);
         audio.play().catch(e => console.warn('No se pudo reproducir ' + archivo, e));
       };
-      const buf = bucles[archivo];
-      if (!buf) simple();
+      if (location.protocol === 'file:') simple();
       else try {
         ac = new (window.AudioContext || window.webkitAudioContext)();
         ac.resume();
-        const d = buf.getChannelData(0);
-        let i = 0, f = d.length - 1;
-        while (i < f && Math.abs(d[i]) < .002) i++;
-        while (f > i && Math.abs(d[f]) < .002) f--;
-        const src = ac.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-        src.loopStart = i / buf.sampleRate;
-        src.loopEnd = (f + 1) / buf.sampleRate;
-        const volumen = ac.createGain();
-        volumen.gain.value = VOLUMEN_OSLO;
-        src.connect(volumen).connect(ac.destination);
-        src.start(0, src.loopStart);
+        fetch(archivo)
+          .then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); })
+          .then(bytes => ac.decodeAudioData(bytes))
+          .then(buf => {
+            if (parado) return;
+            const d = buf.getChannelData(0);
+            let i = 0, f = d.length - 1;
+            while (i < f && Math.abs(d[i]) < .002) i++;
+            while (f > i && Math.abs(d[f]) < .002) f--;
+            const src = ac.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            src.loopStart = i / buf.sampleRate;
+            src.loopEnd = (f + 1) / buf.sampleRate;
+            const volumen = ac.createGain();
+            volumen.gain.value = VOLUMEN_OSLO;
+            src.connect(volumen).connect(ac.destination);
+            src.start(0, src.loopStart);
+          })
+          .catch(simple);
       } catch (e) { simple(); }
       return () => {
         parado = true;
